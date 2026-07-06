@@ -1,7 +1,7 @@
 // BasicControl.ino
 // This is the only file students need to edit.
 
-#include <RoboReach.h>
+#include <RoboReach.h> 
 
 // --- CONFIGURATION ---
 // Fill these in with your own details:
@@ -16,12 +16,14 @@ void setup() {
 }
 
 void loop() {
-  RoboReach.update(); // always call this first
 
+  RoboReach.update(); // or .handle() maybe? decide on a clear name for what this does
+
+  // placeholder example of the intention of the library
   if (RoboReach.available()) {
     String command = RoboReach.read();
 
-    // Write your motor logic here:
+    // student writes motor logic depending on recieved comand
     if (command == "forward") { /* move forward */ }
     if (command == "stop")    { /* stop motors  */ }
   }
