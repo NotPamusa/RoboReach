@@ -1,0 +1,25 @@
+#######################################
+# Syntax coloring map for RoboReach
+# Columns are separated by single tabs
+#######################################
+
+#######################################
+# Datatypes and instances (KEYWORD1)
+#######################################
+
+RoboReach	KEYWORD1
+RoboReachClass	KEYWORD1
+
+#######################################
+# Methods and functions (KEYWORD2)
+#######################################
+
+begin	KEYWORD2
+update	KEYWORD2
+available	KEYWORD2
+read	KEYWORD2
+axis	KEYWORD2
+maxThrust	KEYWORD2
+send	KEYWORD2
+log	KEYWORD2
+isConnected	KEYWORD2
