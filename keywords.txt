@@ -15,6 +15,9 @@ RoboReachClass	KEYWORD1
 #######################################
 
 begin	KEYWORD2
+beginCamera	KEYWORD2
+cameraQuality	KEYWORD2
+cameraFrameRate	KEYWORD2
 update	KEYWORD2
 available	KEYWORD2
 read	KEYWORD2

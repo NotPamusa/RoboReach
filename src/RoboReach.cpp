@@ -10,6 +10,31 @@
 
 #include "RoboReach.h"
 
+// esp_camera ships with the ESP32 Arduino core, so it needs no entry in
+// library.properties. It is only ever used after beginCamera(); a motor-board
+// sketch pulls in the header but none of its code runs, costing only flash.
+#include "esp_camera.h"
+
+// AI-Thinker ESP32-CAM pin map. This is the board almost every classroom uses,
+// so it is baked in rather than made a setter. The values are the well known
+// AI-Thinker pinout (matching the esp32 core's camera_pins.h for this model).
+#define ROBOREACH_CAM_PWDN     32
+#define ROBOREACH_CAM_RESET    -1
+#define ROBOREACH_CAM_XCLK      0
+#define ROBOREACH_CAM_SIOD     26
+#define ROBOREACH_CAM_SIOC     27
+#define ROBOREACH_CAM_Y9       35
+#define ROBOREACH_CAM_Y8       34
+#define ROBOREACH_CAM_Y7       39
+#define ROBOREACH_CAM_Y6       36
+#define ROBOREACH_CAM_Y5       21
+#define ROBOREACH_CAM_Y4       19
+#define ROBOREACH_CAM_Y3       18
+#define ROBOREACH_CAM_Y2        5
+#define ROBOREACH_CAM_VSYNC    25
+#define ROBOREACH_CAM_HREF     23
+#define ROBOREACH_CAM_PCLK     22
+
 // The single global instance, like Serial. Sketches use RoboReach.xxx().
 RoboReachClass RoboReach;
 
@@ -30,10 +55,57 @@ void RoboReachClass::begin(const char *ssid, const char *password,
 void RoboReachClass::begin(const char *ssid, const char *password,
                            const char *token, const char *host,
                            uint16_t port) {
+  role = ROLE_ROV;
   rovToken = token;
 
   connectWiFi(ssid, password);
+  connectRelay(host, port);
+}
 
+// ── Camera setup (ESP32-CAM board) ──────────────────────────────────────────
+
+void RoboReachClass::cameraQuality(int quality) {
+  // Only meaningful before beginCamera(): the sensor is configured once, in
+  // initCamera(). Clamp to the range esp_camera accepts.
+  camQuality = constrain(quality, 10, 63);
+}
+
+void RoboReachClass::cameraFrameRate(int fps) {
+  // At least 1 fps so the pacing maths never divides by zero.
+  camFps = fps < 1 ? 1 : fps;
+}
+
+void RoboReachClass::beginCamera(const char *ssid, const char *password,
+                                 const char *token) {
+  beginCamera(ssid, password, token, ROBOREACH_DEFAULT_HOST,
+              ROBOREACH_DEFAULT_PORT);
+}
+
+void RoboReachClass::beginCamera(const char *ssid, const char *password,
+                                 const char *token, const char *host,
+                                 uint16_t port) {
+  role = ROLE_ROVCAM;
+  rovToken = token;
+
+  // Bring the camera up first: no point joining the relay if the sensor is
+  // not there. A failure here is fatal (a wiring or PSRAM problem that
+  // retrying cannot fix), so update() will not keep hammering the relay.
+  if (!initCamera()) {
+    Serial.println(
+        "RoboReach: camera init FAILED. Check that this is an ESP32-CAM with "
+        "working PSRAM and the OV2640 ribbon seated. Video will not stream.");
+    fatalError = true;
+    begun = true;
+    return;
+  }
+
+  connectWiFi(ssid, password);
+  connectRelay(host, port);
+}
+
+// Shared relay wiring for both begin() and beginCamera(). Kept in one place so
+// the connection setup can never drift between the two boards.
+void RoboReachClass::connectRelay(const char *host, uint16_t port) {
   Serial.printf("RoboReach: connecting to relay %s:%u\n", host, port);
 
   // Plain WebSocket for now. When the public relay is deployed behind TLS,
@@ -46,6 +118,49 @@ void RoboReachClass::begin(const char *ssid, const char *password,
 
   lastInboundMs = millis();
   begun = true;
+}
+
+// Bring up the OV2640 in JPEG mode at VGA. Two frame buffers in PSRAM plus
+// grab-latest keep piloting latency low: the loop always sends the freshest
+// frame instead of draining a backlog. Returns false if the sensor is absent
+// or PSRAM is missing (the ESP32-CAM needs PSRAM for VGA JPEG buffers).
+bool RoboReachClass::initCamera() {
+  camera_config_t config = {};
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer = LEDC_TIMER_0;
+  config.pin_d0 = ROBOREACH_CAM_Y2;
+  config.pin_d1 = ROBOREACH_CAM_Y3;
+  config.pin_d2 = ROBOREACH_CAM_Y4;
+  config.pin_d3 = ROBOREACH_CAM_Y5;
+  config.pin_d4 = ROBOREACH_CAM_Y6;
+  config.pin_d5 = ROBOREACH_CAM_Y7;
+  config.pin_d6 = ROBOREACH_CAM_Y8;
+  config.pin_d7 = ROBOREACH_CAM_Y9;
+  config.pin_xclk = ROBOREACH_CAM_XCLK;
+  config.pin_pclk = ROBOREACH_CAM_PCLK;
+  config.pin_vsync = ROBOREACH_CAM_VSYNC;
+  config.pin_href = ROBOREACH_CAM_HREF;
+  config.pin_sccb_sda = ROBOREACH_CAM_SIOD;
+  config.pin_sccb_scl = ROBOREACH_CAM_SIOC;
+  config.pin_pwdn = ROBOREACH_CAM_PWDN;
+  config.pin_reset = ROBOREACH_CAM_RESET;
+  config.xclk_freq_hz = 20000000;       // 20 MHz sensor clock, the usual value
+  config.pixel_format = PIXFORMAT_JPEG; // the only format we stream
+  config.frame_size = FRAMESIZE_VGA;    // 640x480, the piloting sweet spot
+  config.jpeg_quality = camQuality;     // lower is better quality
+  config.fb_count = 2;                  // double buffer for a steady frame rate
+  config.fb_location = CAMERA_FB_IN_PSRAM;
+  config.grab_mode = CAMERA_GRAB_LATEST; // always hand us the newest frame
+
+  esp_err_t err = esp_camera_init(&config);
+  if (err != ESP_OK) {
+    Serial.printf("RoboReach: esp_camera_init failed (0x%x)\n", err);
+    return false;
+  }
+
+  cameraReady = true;
+  Serial.println("RoboReach: camera ready (VGA JPEG).");
+  return true;
 }
 
 void RoboReachClass::connectWiFi(const char *ssid, const char *password) {
@@ -86,6 +201,28 @@ void RoboReachClass::update() {
   webSocket.loop();
 
   unsigned long now = millis();
+
+  // The camera board has its own, much simpler per-loop job: no controls to
+  // parse, no failsafe (it receives no drive commands), just push frames.
+  if (role == ROLE_ROVCAM) {
+    if (registered) {
+      // Pace to the target frame rate. sendTXT/sendBIN inside streamFrame()
+      // refresh lastOutboundMs, so the quiet heartbeat below only fires if
+      // capture stalls and no frames are going out.
+      if (cameraReady && now - lastFrameMs >= (unsigned long)(1000 / camFps)) {
+        streamFrame();
+      }
+
+      // Same quiet heartbeat as the motor board: keeps a stalled camera from
+      // being swept offline while it recovers (spec section 4.6).
+      if (now - lastOutboundMs > ROBOREACH_HEARTBEAT_MS) {
+        JsonDocument doc;
+        doc["type"] = "heartbeat";
+        sendJson(doc);
+      }
+    }
+    return;
+  }
 
   // Failsafe deadman (spec section 5.1). The browser pings every ~250 ms,
   // so total silence for this long while driving means the pilot is gone.
@@ -189,6 +326,30 @@ void RoboReachClass::sendJson(JsonDocument &doc) {
   lastOutboundMs = millis();
 }
 
+// Capture one JPEG frame and send it as a single BINARY WebSocket message.
+// Binary versus text is what tells the relay and browser a frame from the
+// JSON control protocol, so no framing header is needed: JPEG is self
+// delimiting and there is exactly one camera per room.
+void RoboReachClass::streamFrame() {
+  // Never queue frames into a socket that is not ready: the WebSockets library
+  // would buffer them in RAM and the ESP32-CAM has little to spare.
+  if (!webSocket.isConnected() || !registered) return;
+
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) {
+    // A dropped grab is normal under load; just skip this slot and try again.
+    Serial.println("RoboReach: camera frame grab failed, skipping.");
+    return;
+  }
+
+  webSocket.sendBIN(fb->buf, fb->len);
+  esp_camera_fb_return(fb); // hand the buffer back so it can be reused
+
+  unsigned long now = millis();
+  lastOutboundMs = now;
+  lastFrameMs = now;
+}
+
 // ── WebSocket events and message parsing ──────────────────────────────────────
 
 void RoboReachClass::handleEvent(WStype_t type, uint8_t *payload,
@@ -198,10 +359,14 @@ void RoboReachClass::handleEvent(WStype_t type, uint8_t *payload,
       Serial.println("RoboReach: connected to relay, registering...");
       JsonDocument doc;
       doc["type"] = "register";
-      doc["role"] = "rov";
+      // The role tells the relay which board this is: "rov" pilots the motors,
+      // "rovCam" streams video. Both pair to the ROV by the same token.
+      doc["role"] = (role == ROLE_ROVCAM) ? "rovCam" : "rov";
       doc["token"] = rovToken;
       doc["v"] = ROBOREACH_PROTOCOL_VERSION;
       sendJson(doc);
+      // A reconnect must re-announce the stream, so let cam_info be sent again.
+      camInfoSent = false;
       break;
     }
 
@@ -284,7 +449,23 @@ void RoboReachClass::handleMessage(uint8_t *payload) {
   } else if (msgType == "registered") {
     registered = true;
     Serial.println("RoboReach: relay accepted registration.");
-    log("firmware online");
+
+    if (role == ROLE_ROVCAM) {
+      // Tell the browser the frame dimensions once, so it can size its canvas
+      // before the first JPEG arrives. Frames themselves are binary; this is
+      // the only JSON the camera sends besides heartbeats.
+      if (!camInfoSent) {
+        JsonDocument doc;
+        doc["type"] = "cam_info";
+        doc["width"] = ROBOREACH_CAM_WIDTH;
+        doc["height"] = ROBOREACH_CAM_HEIGHT;
+        sendJson(doc);
+        camInfoSent = true;
+      }
+      lastFrameMs = millis(); // start the frame pacing clock fresh
+    } else {
+      log("firmware online");
+    }
 
   } else if (msgType == "error") {
     const char *code = doc["code"];

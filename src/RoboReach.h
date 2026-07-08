@@ -14,8 +14,16 @@
  *     String command = RoboReach.read();    // "forward", "stop", ...
  *   }
  *
+ * The same library also drives the ROV's second board, an ESP32-CAM. A camera
+ * sketch is just as short, it only swaps begin() for beginCamera():
+ *
+ *   RoboReach.beginCamera(ssid, password, token);  // same ROV token
+ *   RoboReach.update();                             // captures + streams JPEG
+ *
  * Protocol reference: documentation/ws-communication/protocol.md in the
- * main RoboReach repository. This library implements the "rov" role.
+ * main RoboReach repository. This library implements the "rov" role for the
+ * motor board and the "rovCam" role for the camera board. The video design is
+ * documented in documentation/video/esp32_cam_design.md (MJPEG over the relay).
  */
 
 #pragma once
@@ -74,6 +82,36 @@
 // slots cover motors A through H, more than any classroom ROV needs.
 #define ROBOREACH_MAX_MOTORS 8
 
+// ── Camera constants (ESP32-CAM board only) ──────────────────────────────────
+// The camera streams MJPEG: a sequence of JPEG stills, one per binary
+// WebSocket message. The OV2640 has no H.264 encoder, so JPEG is all it can
+// produce. See documentation/video/esp32_cam_design.md for the full rationale.
+
+// JPEG quality passed to the sensor: LOWER is better quality (and larger
+// frames). 10 to 15 is the sweet spot for VGA on shared classroom WiFi. A
+// sketch can override with RoboReach.cameraQuality(...) before beginCamera().
+#ifndef ROBOREACH_CAM_QUALITY
+#define ROBOREACH_CAM_QUALITY 12
+#endif
+
+// Target frames per second. The loop paces itself to this: 10 to 15 fps keeps
+// latency low without saturating the uplink. Override with
+// RoboReach.cameraFrameRate(...) before beginCamera().
+#ifndef ROBOREACH_CAM_FPS
+#define ROBOREACH_CAM_FPS 12
+#endif
+
+// Capture resolution is fixed at VGA (640x480) for now: the piloting sweet
+// spot from the design doc, and one less thing for a beginner to get wrong.
+// These feed the one-off cam_info message so the browser can size its canvas.
+// (A future version can expose the frame size as a setter.)
+#ifndef ROBOREACH_CAM_WIDTH
+#define ROBOREACH_CAM_WIDTH 640
+#endif
+#ifndef ROBOREACH_CAM_HEIGHT
+#define ROBOREACH_CAM_HEIGHT 480
+#endif
+
 // ── The library class ────────────────────────────────────────────────────────
 // One global instance called RoboReach is created for you (like Serial).
 
@@ -91,9 +129,32 @@ public:
   void begin(const char *ssid, const char *password, const char *token,
              const char *host, uint16_t port);
 
-  // Call this once per loop(). It pumps the WebSocket, answers pings,
-  // enforces the failsafe, and sends heartbeats and automatic telemetry.
-  // Without it nothing moves and the relay soon marks the ROV offline.
+  // ── Camera board (ESP32-CAM) ──────────────────────────────────────────────
+  // Use these INSTEAD of begin() when the sketch runs on the ESP32-CAM. Same
+  // WiFi credentials and the SAME ROV token as the motor board: the token is
+  // what pairs the camera and the motor board to one ROV. Initialises the
+  // camera, connects to the relay as the "rovCam" role, and from then on
+  // update() captures and streams JPEG frames on its own.
+
+  // Connect to WiFi and the default relay as the camera. Blocks until WiFi is
+  // up, printing progress on Serial. Assumes an AI-Thinker style ESP32-CAM.
+  void beginCamera(const char *ssid, const char *password, const char *token);
+
+  // Same, but against a specific relay host and port (LAN development).
+  void beginCamera(const char *ssid, const char *password, const char *token,
+                   const char *host, uint16_t port);
+
+  // Optional camera tuning. Call BEFORE beginCamera(); changing it later has
+  // no effect. quality is the JPEG quality (10 to 30, lower is better),
+  // fps is the target frame rate. Both have sensible defaults.
+  void cameraQuality(int quality);
+  void cameraFrameRate(int fps);
+
+  // Call this once per loop(). On the motor board it pumps the WebSocket,
+  // answers pings, enforces the failsafe, and sends heartbeats and automatic
+  // telemetry. On the camera board it pumps the socket and streams JPEG
+  // frames at the target frame rate. Without it nothing moves, no video
+  // flows, and the relay soon marks the board offline.
   void update();
 
   // True when a new command has arrived since the last read(). The failsafe
@@ -130,16 +191,24 @@ public:
   bool isConnected();
 
 private:
+  // Which board this instance is driving. Set by begin() vs beginCamera(),
+  // it decides the register role and which update() path runs.
+  enum Role { ROLE_ROV, ROLE_ROVCAM };
+
   void connectWiFi(const char *ssid, const char *password);
+  void connectRelay(const char *host, uint16_t port);
   void handleEvent(WStype_t type, uint8_t *payload, size_t length);
   void handleMessage(uint8_t *payload);
   void sendJson(JsonDocument &doc);
   void triggerFailsafe();
+  bool initCamera();           // camera mode only: bring up the OV2640
+  void streamFrame();          // camera mode only: capture and send one frame
 
   WebSocketsClient webSocket;
 
+  Role role = ROLE_ROV;        // motor board unless beginCamera() was used
   String rovToken;
-  bool begun = false;          // begin() was called
+  bool begun = false;          // begin()/beginCamera() was called
   bool registered = false;     // relay accepted our registration
   bool fatalError = false;     // relay rejected us, do not keep retrying
 
@@ -153,6 +222,13 @@ private:
   float axes[4] = {0, 0, 0, 0};                 // x, y, z, yaw
   float motorLimits[ROBOREACH_MAX_MOTORS];      // caps for motors A..H
   bool driving = false;        // true while the pilot is asking for movement
+
+  // ── Camera mode state (unused on the motor board) ──────────────────────────
+  bool cameraReady = false;            // initCamera() succeeded
+  bool camInfoSent = false;            // cam_info sent once after registering
+  int camQuality = ROBOREACH_CAM_QUALITY;  // JPEG quality, see cameraQuality()
+  int camFps = ROBOREACH_CAM_FPS;          // target fps, see cameraFrameRate()
+  unsigned long lastFrameMs = 0;       // when the last frame went out (pacing)
 };
 
 // The single global instance every sketch uses.

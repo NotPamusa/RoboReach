@@ -12,16 +12,17 @@
 #include <RoboReach.h>
 
 // --- CONFIGURATION ---
-// Fill these in with your own details:
-const char *WIFI_SSID = "YourWiFiName";
-const char *WIFI_PASSWORD = "YourWiFiPassword";
-const char *ROV_TOKEN = "paste-your-token-here"; // from the RoboReach website
+const char* WIFI_SSID     = "YourWiFiName";
+const char* WIFI_PASSWORD = "YourWiFiPassword";
+const char* ROV_TOKEN     = "SecretTokenHere"; // from the RoboReach website
 // ---------------------
 
 void setup() {
   Serial.begin(115200);
 
+  
   // Set up your motor pins here.
+
 
   RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN);
 }

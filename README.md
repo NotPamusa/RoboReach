@@ -57,6 +57,34 @@ For a development server on your own network there is an extended form: `RoboRea
 
 See **File > Examples > RoboReach > AdvancedControl** for joystick axes, motor calibration, and custom telemetry on a three motor ROV.
 
+## Camera board (ESP32-CAM)
+
+The ROV carries a second chip, an AI-Thinker ESP32-CAM, that streams first-person video to the pilot page next to the pool cameras. It runs the same library, so its whole sketch is:
+
+```cpp
+#include <RoboReach.h>
+
+void setup() {
+  Serial.begin(115200);
+  // Same WiFi and the SAME token as the motor board:
+  RoboReach.beginCamera("MyWiFi", "MyPassword", "my-rov-token");
+}
+
+void loop() {
+  RoboReach.update(); // captures and streams JPEG frames for you
+}
+```
+
+Flash this to the ESP32-CAM board (select **AI Thinker ESP32-CAM** under **Tools > Board**) and your motor sketch to the main ESP32. The shared token is what pairs the video and the controls to one ROV, so the camera needs no controls of its own. See **File > Examples > RoboReach > CameraStream**.
+
+| Call | What it does |
+|---|---|
+| `RoboReach.beginCamera(ssid, pass, token)` | Brings up the camera, connects to the server as the video source, and starts streaming. Use instead of `begin()` on the camera board. |
+| `RoboReach.cameraQuality(12)` | Optional, before `beginCamera()`. JPEG quality (10 to 30, lower is sharper and heavier). Default 12. |
+| `RoboReach.cameraFrameRate(15)` | Optional, before `beginCamera()`. Target frames per second. Default 12. |
+
+Video is sent as MJPEG (a stream of JPEG frames) at VGA (640x480), which is the low latency sweet spot for the ESP32-CAM. The `beginCamera(ssid, pass, token, host, port)` form points at a development relay, just like `begin()`.
+
 ## What the library does for you automatically
 
 - **Registration and reconnection.** Joins WiFi, registers with the server using your token, and reconnects by itself if the link drops.
