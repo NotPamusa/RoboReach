@@ -27,6 +27,8 @@
 const char* WIFI_SSID     = "YourWiFiName";
 const char* WIFI_PASSWORD = "YourWiFiPassword";
 const char* ROV_TOKEN     = "SecretTokenHere"; // from the RoboReach website
+const char* RELAY_HOST    = "192.168.X.X";     // your RoboReach relay's address
+const uint16_t RELAY_PORT = 3001;
 // ---------------------
 
 // --- MOTOR PINS (LEDC / PWM) ---
@@ -59,7 +61,7 @@ void setup() {
   ledcAttach(PIN_MOTOR_B, 50, 16);
   ledcAttach(PIN_MOTOR_C, 50, 16);
 
-  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN);
+  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN, RELAY_HOST, RELAY_PORT);
 }
 
 void loop() {

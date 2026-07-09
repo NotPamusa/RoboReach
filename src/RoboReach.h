@@ -38,11 +38,15 @@
 
 // Default relay server. Students never type this: it is baked into the
 // library so a sketch only needs WiFi credentials and the ROV token.
-// PLACEHOLDER: update host and port when the public relay is deployed,
-// before publishing the library. The begin() overload with host and port
-// lets developers point at a LAN relay in the meantime.
+// No public relay is deployed yet, so there is no safe default to compile
+// in: a sketch calling the 3-argument begin()/beginCamera() must define
+// ROBOREACH_DEFAULT_HOST (and normally ROBOREACH_DEFAULT_PORT) itself
+// before including this header. The 5-argument overloads that take an
+// explicit host and port, for pointing at a LAN relay during development,
+// work without defining these.
 #ifndef ROBOREACH_DEFAULT_HOST
-#define ROBOREACH_DEFAULT_HOST "192.168.3.149"
+#error \
+    "RoboReach: no public relay is deployed yet. Define ROBOREACH_DEFAULT_HOST (and ROBOREACH_DEFAULT_PORT) before including RoboReach.h, or call the begin(ssid, password, token, host, port) overload with your relay's address."
 #endif
 #ifndef ROBOREACH_DEFAULT_PORT
 #define ROBOREACH_DEFAULT_PORT 3001
