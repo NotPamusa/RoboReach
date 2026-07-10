@@ -32,24 +32,21 @@
 #include <ArduinoJson.h>
 #include <WiFi.h>
 
+
 // ── Tunable constants ────────────────────────────────────────────────────────
 // All of these can be overridden by defining them in the sketch before
 // including RoboReach.h. The defaults match the protocol spec.
 
 // Default relay server. Students never type this: it is baked into the
 // library so a sketch only needs WiFi credentials and the ROV token.
-// No public relay is deployed yet, so there is no safe default to compile
-// in: a sketch calling the 3-argument begin()/beginCamera() must define
-// ROBOREACH_DEFAULT_HOST (and normally ROBOREACH_DEFAULT_PORT) itself
-// before including this header. The 5-argument overloads that take an
-// explicit host and port, for pointing at a LAN relay during development,
-// work without defining these.
+// This is the public RoboReach relay at UdG. The begin()/beginCamera()
+// overload with an explicit host and port lets developers point at a LAN
+// relay instead, for local development.
 #ifndef ROBOREACH_DEFAULT_HOST
-#error \
-    "RoboReach: no public relay is deployed yet. Define ROBOREACH_DEFAULT_HOST (and ROBOREACH_DEFAULT_PORT) before including RoboReach.h, or call the begin(ssid, password, token, host, port) overload with your relay's address."
+#define ROBOREACH_DEFAULT_HOST "roboreach.udg.edu"
 #endif
 #ifndef ROBOREACH_DEFAULT_PORT
-#define ROBOREACH_DEFAULT_PORT 3001
+#define ROBOREACH_DEFAULT_PORT 443
 #endif
 
 // Protocol version sent in the register message.

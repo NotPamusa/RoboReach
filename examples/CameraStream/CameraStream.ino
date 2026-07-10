@@ -21,8 +21,10 @@
 const char* WIFI_SSID     = "YourWiFiName";
 const char* WIFI_PASSWORD = "YourWiFiPassword";
 const char* ROV_TOKEN     = "SecretTokenHere"; // from the RoboReach website
-const char* RELAY_HOST    = "192.168.X.X";     // your RoboReach relay's address
-const uint16_t RELAY_PORT = 3001;
+
+// The begin function also allows to specify a relay host and port.
+// By default, it connects to the roboreach.udg.edu relay (only touch if you know what you're doing).
+// RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN, "192.168.X.X", 3001);
 // ---------------------
 
 void setup() {
@@ -37,8 +39,12 @@ void setup() {
   // Bring up the camera and connect to the pilot website. This is the camera
   // twin of RoboReach.begin(): same idea, but it streams video instead of
   // taking drive commands.
-  RoboReach.beginCamera(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN, RELAY_HOST,
-                         RELAY_PORT);
+  RoboReach.beginCamera(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN);
+
+  // Developing against a relay on your own network? Use the host/port form,
+  // exactly like the motor sketch does:
+  //   RoboReach.beginCamera(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN,
+  //                         "192.168.1.50", 3001);
 }
 
 void loop() {

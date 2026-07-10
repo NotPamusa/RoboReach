@@ -10,8 +10,7 @@ It abstracts all of it into a collection of Serial-like functions (.begin(), .re
 
 void setup() {
   Serial.begin(115200);
-  // Point this at your RoboReach relay: see "Connecting to a relay" below.
-  RoboReach.begin("MyWiFi", "MyPassword", "my-rov-token", "192.168.X.X", 3001);
+  RoboReach.begin("MyWiFi", "MyPassword", "my-rov-token");
 }
 
 void loop() {
@@ -40,19 +39,19 @@ If the RoboReach library does not appear in the Library Manager, you can install
 
 1. Create your ROV on the RoboReach website and open its **settings page**. Copy the ROV token shown there.
 2. In the Arduino IDE open **File > Examples > RoboReach > BasicControl**.
-3. Fill in your WiFi name, WiFi password, the token, and your relay's address (see "Connecting to a relay" below).
+3. Fill in your WiFi name, WiFi password, and the token.
 4. Upload to your ESP32 and open the Serial Monitor at 115200 baud.
 5. Open your ROV's pilot page on the website. The sub indicator turns green, and every button you press prints on the Serial Monitor. Now replace those comments with your motor code.
 
 ## Connecting to a relay
 
-No public RoboReach relay is deployed yet, so the library has no built-in default to fall back on: every sketch must call the 5-argument `begin(ssid, pass, token, host, port)` (or `beginCamera(...)`) with the address of the relay you are using, for example a relay running on your own network during development. Leaving the host and port out fails to compile, on purpose, so a sketch never silently tries to reach someone else's relay.
+By default, the library connects to the public RoboReach relay at `roboreach.udg.edu`, so most sketches never need to think about this at all. If you are developing against a relay running on your own network instead, use the 5-argument overload, `begin(ssid, pass, token, host, port)` (or `beginCamera(...)`), to point at that relay's address and port instead of the public one.
 
 ## API
 
 | Call | What it does |
 |---|---|
-| `RoboReach.begin(ssid, pass, token, host, port)` | Connects WiFi and registers with the given RoboReach relay. Call once in `setup()`. `host` and `port` are required (see "Connecting to a relay" above). On an ESP32-CAM board, use `beginCamera()` instead, with the exact same parameters. |
+| `RoboReach.begin(ssid, pass, token)` | Connects WiFi and registers with the RoboReach relay. Call once in `setup()`. Accepts optional `host` and `port` parameters to point at a development relay instead of the public one: `begin(ssid, pass, token, host, port)`. On an ESP32-CAM board, use `beginCamera()` instead, with the exact same parameters. |
 | `RoboReach.update()` | Keeps everything alive. Call every `loop()`, always. |
 | `RoboReach.available()` | `true` when a new command has arrived since the last `read()`. |
 | `RoboReach.read()` | The latest command as a `String`: `"forward"`, `"backward"`, `"left"`, `"right"`, `"up"`, `"down"`, `"stop"`, or any custom action a rebound button sends. |
@@ -75,8 +74,8 @@ The ROV can optionally carry a second board, an AI-Thinker ESP32-CAM, that strea
 
 void setup() {
   Serial.begin(115200);
-  // Same WiFi, the SAME token as the motor board, and the same relay:
-  RoboReach.beginCamera("MyWiFi", "MyPassword", "my-rov-token", "192.168.X.X", 3001);
+  // Same WiFi and the SAME token as the motor board:
+  RoboReach.beginCamera("MyWiFi", "MyPassword", "my-rov-token");  
   // Only difference between ESP32 and ESP32-CAM: ".begin() -> .beginCamera()" 
 }
 
@@ -89,7 +88,7 @@ Flash this to the ESP32-CAM board (select **AI Thinker ESP32-CAM** under **Tools
 
 | Call | What it does |
 |---|---|
-| `RoboReach.beginCamera(ssid, pass, token, host, port)` | Brings up the camera, connects to the given relay as the video source, and starts streaming. Use instead of `begin()` on the camera board. |
+| `RoboReach.beginCamera(ssid, pass, token)` | Brings up the camera, connects to the server as the video source, and starts streaming. Use instead of `begin()` on the camera board. |
 | `RoboReach.cameraQuality(12)` | Optional, before `beginCamera()`. JPEG quality (10 to 30, lower is sharper and heavier). Default 12. |
 | `RoboReach.cameraFrameRate(15)` | Optional, before `beginCamera()`. Target frames per second. Default 12. |
 

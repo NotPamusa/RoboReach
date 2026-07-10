@@ -24,11 +24,14 @@
 #include <RoboReach.h>
 
 // --- CONFIGURATION ---
-const char* WIFI_SSID     = "YourWiFiName";
-const char* WIFI_PASSWORD = "YourWiFiPassword";
-const char* ROV_TOKEN     = "SecretTokenHere"; // from the RoboReach website
-const char* RELAY_HOST    = "192.168.X.X";     // your RoboReach relay's address
-const uint16_t RELAY_PORT = 3001;
+const char *WIFI_SSID = "YourWiFiName";
+const char *WIFI_PASSWORD = "YourWiFiPassword";
+const char *ROV_TOKEN = "SecretTokenHere"; // from the RoboReach website.
+
+// The begin function also allows to specify a relay host and port.
+// By default, it connects to the roboreach.udg.edu relay (only touch if you
+// know what you're doing). RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN,
+// "192.168.X.X", 3001);
 // ---------------------
 
 // --- MOTOR PINS (LEDC / PWM) ---
@@ -61,7 +64,7 @@ void setup() {
   ledcAttach(PIN_MOTOR_B, 50, 16);
   ledcAttach(PIN_MOTOR_C, 50, 16);
 
-  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN, RELAY_HOST, RELAY_PORT);
+  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN);
 }
 
 void loop() {
@@ -81,10 +84,11 @@ void loop() {
     Serial.println("Pilot says: " + command);
 
     // Apply the thrust cap when writing each motor. Multiply the raw power
-    // value by the cap so the pilot's calibration slider takes immediate effect.
+    // value by the cap so the pilot's calibration slider takes immediate
+    // effect.
     if (command == "forward") {
-      writePWM(PIN_MOTOR_A,  1.0f * capA); // left motor ahead
-      writePWM(PIN_MOTOR_B,  1.0f * capB); // right motor ahead
+      writePWM(PIN_MOTOR_A, 1.0f * capA); // left motor ahead
+      writePWM(PIN_MOTOR_B, 1.0f * capB); // right motor ahead
     }
     if (command == "backward") {
       writePWM(PIN_MOTOR_A, -1.0f * capA);
@@ -92,14 +96,14 @@ void loop() {
     }
     if (command == "left") {
       writePWM(PIN_MOTOR_A, -0.6f * capA); // reverse left, forward right
-      writePWM(PIN_MOTOR_B,  0.6f * capB);
+      writePWM(PIN_MOTOR_B, 0.6f * capB);
     }
     if (command == "right") {
-      writePWM(PIN_MOTOR_A,  0.6f * capA);
+      writePWM(PIN_MOTOR_A, 0.6f * capA);
       writePWM(PIN_MOTOR_B, -0.6f * capB);
     }
     if (command == "up") {
-      writePWM(PIN_MOTOR_C,  1.0f * capC);
+      writePWM(PIN_MOTOR_C, 1.0f * capC);
     }
     if (command == "down") {
       writePWM(PIN_MOTOR_C, -1.0f * capC);

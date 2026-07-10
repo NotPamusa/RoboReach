@@ -108,9 +108,16 @@ void RoboReachClass::beginCamera(const char *ssid, const char *password,
 void RoboReachClass::connectRelay(const char *host, uint16_t port) {
   Serial.printf("RoboReach: connecting to relay %s:%u\n", host, port);
 
-  // Plain WebSocket for now. When the public relay is deployed behind TLS,
-  // switch this to webSocket.beginSSL(host, port, "/") for wss.
-  webSocket.begin(host, port, "/");
+  // Port 443 means the production relay behind nginx: TLS (wss://), and the
+  // relay only answers on the /ws path (nginx routes everything else to the
+  // Next.js app). Any other port is assumed to be a LAN relay reached
+  // directly, so plain ws:// at the root path.
+  if (port == 443) {
+    webSocket.beginSSL(host, port, "/ws");
+  } else {
+    webSocket.begin(host, port, "/");
+  }
+
   webSocket.onEvent([this](WStype_t type, uint8_t *payload, size_t length) {
     handleEvent(type, payload, length);
   });

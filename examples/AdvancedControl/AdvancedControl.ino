@@ -22,8 +22,10 @@
 const char* WIFI_SSID     = "YourWiFiName";
 const char* WIFI_PASSWORD = "YourWiFiPassword";
 const char* ROV_TOKEN     = "SecretTokenHere"; // from the RoboReach website
-const char* RELAY_HOST    = "192.168.X.X";     // your RoboReach relay's address
-const uint16_t RELAY_PORT = 3001;
+
+// The begin function also allows to specify a relay host and port.
+// By default, it connects to the roboreach.udg.edu relay (only touch if you know what you're doing).
+// RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN, "192.168.X.X", 3001);
 // ---------------------
 
 // What the pilot's BUTTONS are asking for, each -1, 0 or 1. The joystick
@@ -41,7 +43,7 @@ void setup() {
 
   // Set up your motor pins here.
 
-  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN, RELAY_HOST, RELAY_PORT);
+  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN);
   RoboReach.log("AdvancedControl sketch ready");
 }
 
