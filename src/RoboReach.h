@@ -1,10 +1,10 @@
 /*
  * RoboReach.h
  *
- * Arduino library that connects an ESP32 ROV to the RoboReach relay so
- * students can pilot it from the web app. It hides everything that is not
- * robotics: WiFi, the WebSocket, JSON parsing, registration, ping replies,
- * heartbeats and the safety failsafe all live in here.
+ * Arduino library that connects an ESP32 or ESP8266 ROV to the RoboReach
+ * relay so students can pilot it from the web app. It hides everything that
+ * is not robotics: WiFi, the WebSocket, JSON parsing, registration, ping
+ * replies, heartbeats and the safety failsafe all live in here.
  *
  * The student-facing API is deliberately Serial-like:
  *
@@ -14,8 +14,11 @@
  *     String command = RoboReach.read();    // "forward", "stop", ...
  *   }
  *
- * The same library also drives the ROV's second board, an ESP32-CAM. A camera
- * sketch is just as short, it only swaps begin() for beginCamera():
+ * The same library also drives the ROV's second board, an ESP32-CAM. The
+ * camera role needs the ESP32 camera driver and PSRAM, so it only runs on an
+ * ESP32-CAM (calling beginCamera() on another chip prints a clear error
+ * instead of streaming). A camera sketch is just as short, it only swaps
+ * begin() for beginCamera():
  *
  *   RoboReach.beginCamera(ssid, password, token);  // same ROV token
  *   RoboReach.update();                             // captures + streams JPEG
@@ -30,7 +33,20 @@
 
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
+
+// Each chip family ships its WiFi API under a different header. On the
+// ESP8266 core the file is ESP8266WiFi.h; a plain <WiFi.h> there would pick
+// up the unrelated Arduino WiFi shield library instead.
+#if defined(ESP8266)
+#include <ESP8266WiFi.h>
+#else
 #include <WiFi.h>
+// Update.h provides the flash-write API OTA uses (Update.begin/write/end).
+// ESP8266 has its own Updater API, but OTA is ESP32-only in this library
+// (see documentation/ws-communication/ota_design.md for why), so this header
+// is only ever pulled in on the ESP32 build.
+#include <Update.h>
+#endif
 
 
 // ── Tunable constants ────────────────────────────────────────────────────────
@@ -82,6 +98,27 @@
 // Motor limit slots. Motor ids are single letters starting at 'A', so 8
 // slots cover motors A through H, more than any classroom ROV needs.
 #define ROBOREACH_MAX_MOTORS 8
+
+// ── OTA constants (ESP32 motor board only) ───────────────────────────────────
+// See documentation/ws-communication/ota_design.md for the full design. A
+// privileged uploader streams a firmware image as binary WS frames, one
+// chunk at a time, waiting for an ota_ack before sending the next.
+
+// Largest single binary frame update() will accept as a firmware chunk.
+// Chosen to stay well under a Wi-Fi packet and give a steady ack cadence
+// without spamming JSON acks for tiny chunks; ota-push.ts sends chunks this
+// size (or smaller for the final one).
+#ifndef ROBOREACH_OTA_MAX_CHUNK
+#define ROBOREACH_OTA_MAX_CHUNK 4096
+#endif
+
+// If no further chunk arrives within this long after the last one, the
+// transfer is assumed abandoned (a killed uploader script, a dropped
+// connection) and is aborted so the board returns to normal piloting
+// instead of getting stuck mid-flash forever.
+#ifndef ROBOREACH_OTA_CHUNK_TIMEOUT_MS
+#define ROBOREACH_OTA_CHUNK_TIMEOUT_MS 10000
+#endif
 
 // ── Camera constants (ESP32-CAM board only) ──────────────────────────────────
 // The camera streams MJPEG: a sequence of JPEG stills, one per binary
@@ -205,6 +242,13 @@ private:
   bool initCamera();           // camera mode only: bring up the OV2640
   void streamFrame();          // camera mode only: capture and send one frame
 
+  // OTA (motor board, ESP32 only): defined only under #if defined(ESP32) in
+  // the .cpp, like initCamera()/streamFrame() above. Every call site is
+  // itself ESP32-guarded, so these are never linked on ESP8266.
+  bool handleOtaStart(JsonDocument &doc);
+  void handleOtaChunk(uint8_t *payload, size_t length);
+  void finishOta(bool ok, const char *message);
+
   WebSocketsClient webSocket;
 
   Role role = ROLE_ROV;        // motor board unless beginCamera() was used
@@ -223,6 +267,13 @@ private:
   float axes[4] = {0, 0, 0, 0};                 // x, y, z, yaw
   float motorLimits[ROBOREACH_MAX_MOTORS];      // caps for motors A..H
   bool driving = false;        // true while the pilot is asking for movement
+
+  // ── OTA state (motor board, ESP32 only; unused on the camera board) ───────
+  enum OtaState { OTA_IDLE, OTA_RECEIVING };
+  OtaState otaState = OTA_IDLE;
+  size_t otaExpectedSize = 0;   // total bytes announced by ota_start
+  size_t otaWritten = 0;        // cumulative bytes written to flash so far
+  unsigned long otaLastChunkMs = 0; // when the last chunk arrived (stall timeout)
 
   // ── Camera mode state (unused on the motor board) ──────────────────────────
   bool cameraReady = false;            // initCamera() succeeded

@@ -10,6 +10,11 @@
 
 #include "RoboReach.h"
 
+// The camera driver only exists on the ESP32, so everything camera related
+// is compiled only there. On other chips (ESP8266) beginCamera() still
+// compiles, but reports a clear error at runtime instead of streaming.
+#if defined(ESP32)
+
 // esp_camera ships with the ESP32 Arduino core, so it needs no entry in
 // library.properties. It is only ever used after beginCamera(); a motor-board
 // sketch pulls in the header but none of its code runs, costing only flash.
@@ -34,6 +39,8 @@
 #define ROBOREACH_CAM_VSYNC    25
 #define ROBOREACH_CAM_HREF     23
 #define ROBOREACH_CAM_PCLK     22
+
+#endif // defined(ESP32)
 
 // The single global instance, like Serial. Sketches use RoboReach.xxx().
 RoboReachClass RoboReach;
@@ -84,6 +91,7 @@ void RoboReachClass::beginCamera(const char *ssid, const char *password,
 void RoboReachClass::beginCamera(const char *ssid, const char *password,
                                  const char *token, const char *host,
                                  uint16_t port) {
+#if defined(ESP32)
   role = ROLE_ROVCAM;
   rovToken = token;
 
@@ -101,6 +109,22 @@ void RoboReachClass::beginCamera(const char *ssid, const char *password,
 
   connectWiFi(ssid, password);
   connectRelay(host, port);
+#else
+  // No camera driver exists for this chip, so fail with a clear message
+  // instead of a cryptic compile error in the student's sketch. Same fatal
+  // path as a broken camera on a real ESP32-CAM: update() goes quiet.
+  (void)ssid;
+  (void)password;
+  (void)token;
+  (void)host;
+  (void)port;
+  Serial.println(
+      "RoboReach: beginCamera() needs an ESP32-CAM board. This chip has no "
+      "camera support; use begin() for the motor board instead. Video will "
+      "not stream.");
+  fatalError = true;
+  begun = true;
+#endif
 }
 
 // Shared relay wiring for both begin() and beginCamera(). Kept in one place so
@@ -131,6 +155,8 @@ void RoboReachClass::connectRelay(const char *host, uint16_t port) {
 // grab-latest keep piloting latency low: the loop always sends the freshest
 // frame instead of draining a backlog. Returns false if the sensor is absent
 // or PSRAM is missing (the ESP32-CAM needs PSRAM for VGA JPEG buffers).
+// Only compiled on the ESP32: other chips never reach a camera code path.
+#if defined(ESP32)
 bool RoboReachClass::initCamera() {
   camera_config_t config = {};
   config.ledc_channel = LEDC_CHANNEL_0;
@@ -169,13 +195,20 @@ bool RoboReachClass::initCamera() {
   Serial.println("RoboReach: camera ready (VGA JPEG).");
   return true;
 }
+#endif // defined(ESP32)
 
 void RoboReachClass::connectWiFi(const char *ssid, const char *password) {
-  // Disable WiFi modem power save. With it on (the ESP32 default) the radio
-  // dozes between access point beacons and ping round trips jump between
-  // ~10 ms and 100 to 300 ms. A piloted ROV wants a steady low latency
-  // link, and the extra power draw is nothing next to the thrusters.
+  // Disable WiFi modem power save. With it on (the default) the radio dozes
+  // between access point beacons and ping round trips jump between ~10 ms
+  // and 100 to 300 ms. A piloted ROV wants a steady low latency link, and
+  // the extra power draw is nothing next to the thrusters. The ESP8266 core
+  // spells the call differently (its setSleep alias only exists on newer
+  // core versions, so the classic setSleepMode is the safe portable choice).
+#if defined(ESP8266)
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
+#else
   WiFi.setSleep(false);
+#endif
 
   WiFi.begin(ssid, password);
   Serial.print("RoboReach: connecting to WiFi");
@@ -211,6 +244,9 @@ void RoboReachClass::update() {
 
   // The camera board has its own, much simpler per-loop job: no controls to
   // parse, no failsafe (it receives no drive commands), just push frames.
+  // Camera role only exists on the ESP32, so other chips skip this branch
+  // entirely (on them beginCamera() already stopped at the fatalError above).
+#if defined(ESP32)
   if (role == ROLE_ROVCAM) {
     if (registered) {
       // Pace to the target frame rate. sendTXT/sendBIN inside streamFrame()
@@ -230,6 +266,15 @@ void RoboReachClass::update() {
     }
     return;
   }
+
+  // A killed or hung uploader (ota-push.ts crashed, network dropped) would
+  // otherwise leave the board stuck in OTA_RECEIVING forever, ignoring all
+  // drive input. Abort back to normal piloting once the next chunk is overdue.
+  if (otaState == OTA_RECEIVING && now - otaLastChunkMs > ROBOREACH_OTA_CHUNK_TIMEOUT_MS) {
+    Serial.println("RoboReach: OTA stalled, no chunk arrived in time. Aborting.");
+    finishOta(false, "timeout waiting for next chunk");
+  }
+#endif // defined(ESP32)
 
   // Failsafe deadman (spec section 5.1). The browser pings every ~250 ms,
   // so total silence for this long while driving means the pilot is gone.
@@ -337,6 +382,8 @@ void RoboReachClass::sendJson(JsonDocument &doc) {
 // Binary versus text is what tells the relay and browser a frame from the
 // JSON control protocol, so no framing header is needed: JPEG is self
 // delimiting and there is exactly one camera per room.
+// Only compiled on the ESP32, like initCamera() above.
+#if defined(ESP32)
 void RoboReachClass::streamFrame() {
   // Never queue frames into a socket that is not ready: the WebSockets library
   // would buffer them in RAM and the ESP32-CAM has little to spare.
@@ -356,6 +403,131 @@ void RoboReachClass::streamFrame() {
   lastOutboundMs = now;
   lastFrameMs = now;
 }
+#endif // defined(ESP32)
+
+// ── OTA firmware update (motor board, ESP32 only) ─────────────────────────────
+// See documentation/ws-communication/ota_design.md for the full design. The
+// firmware image travels as raw binary WS frames (handleOtaChunk, called
+// from handleEvent's WStype_BIN case), one chunk at a time: the uploader
+// waits for this board's ota_ack before sending the next, so Update.write()
+// is always handed one small chunk and returns immediately. That is what
+// keeps update()'s loop (and therefore webSocket.loop(), the failsafe and
+// the heartbeat) running throughout the whole transfer.
+#if defined(ESP32)
+bool RoboReachClass::handleOtaStart(JsonDocument &doc) {
+  JsonDocument ack;
+  ack["type"] = "ota_ack";
+
+  // Reject, don't queue: a pilot mid-session must never be interrupted by a
+  // flash write competing for CPU and timing budget. The uploader is
+  // expected to retry later, once the ROV is idle.
+  if (driving) {
+    ack["ok"] = false;
+    ack["written"] = 0;
+    ack["reason"] = "busy";
+    sendJson(ack);
+    return false;
+  }
+  if (otaState != OTA_IDLE) {
+    ack["ok"] = false;
+    ack["written"] = 0;
+    ack["reason"] = "already_in_progress";
+    sendJson(ack);
+    return false;
+  }
+
+  size_t size = doc["size"] | 0;
+  const char *md5 = doc["md5"];
+
+  if (size == 0 || !Update.begin(size)) {
+    ack["ok"] = false;
+    ack["written"] = 0;
+    ack["reason"] = "no_space";
+    sendJson(ack);
+    return false;
+  }
+  if (md5 && strlen(md5) == 32) {
+    Update.setMD5(md5);
+  }
+
+  otaState = OTA_RECEIVING;
+  otaExpectedSize = size;
+  otaWritten = 0;
+  otaLastChunkMs = millis();
+  log("OTA started");
+
+  ack["ok"] = true;
+  ack["written"] = 0;
+  sendJson(ack);
+  return true;
+}
+
+void RoboReachClass::handleOtaChunk(uint8_t *payload, size_t length) {
+  // A chunk that arrives with no session running (before ota_start, or after
+  // this transfer already finished/aborted) is stale; drop it quietly.
+  if (otaState != OTA_RECEIVING) return;
+
+  JsonDocument ack;
+  ack["type"] = "ota_ack";
+
+  if (length > ROBOREACH_OTA_MAX_CHUNK) {
+    ack["ok"] = false;
+    ack["written"] = otaWritten;
+    ack["reason"] = "chunk_too_large";
+    sendJson(ack);
+    finishOta(false, "chunk exceeded max size");
+    return;
+  }
+
+  otaLastChunkMs = millis();
+  size_t written = Update.write(payload, length);
+  otaWritten += written;
+
+  if (written != length || Update.hasError()) {
+    ack["ok"] = false;
+    ack["written"] = otaWritten;
+    ack["reason"] = "write_error";
+    sendJson(ack);
+    finishOta(false, "flash write failed");
+    return;
+  }
+
+  ack["ok"] = true;
+  ack["written"] = otaWritten;
+  sendJson(ack);
+
+  if (otaWritten >= otaExpectedSize) {
+    bool ok = Update.end() && !Update.hasError();
+    finishOta(ok, ok ? "flashed, rebooting" : "update verification failed");
+  }
+}
+
+// Ends the current OTA session, reporting the result and (on success)
+// rebooting into the freshly written image. Every path that clears otaState
+// has already resolved the Update.h transaction one way or the other
+// (Update.end() above, or Update.abort() here), so a fresh ota_start is
+// always safe to accept immediately after.
+void RoboReachClass::finishOta(bool ok, const char *message) {
+  JsonDocument doc;
+  doc["type"] = "ota_complete";
+  doc["ok"] = ok;
+  doc["message"] = message;
+  sendJson(doc);
+  log(message);
+
+  otaState = OTA_IDLE;
+  otaWritten = 0;
+  otaExpectedSize = 0;
+
+  if (ok) {
+    webSocket.loop(); // flush ota_complete before the socket goes away
+    delay(250);
+    ESP.restart();
+  } else {
+    Update.abort();
+  }
+}
+#endif // defined(ESP32)
 
 // ── WebSocket events and message parsing ──────────────────────────────────────
 
@@ -394,8 +566,17 @@ void RoboReachClass::handleEvent(WStype_t type, uint8_t *payload,
       handleMessage(payload);
       break;
 
+    case WStype_BIN:
+      // The only binary payload the motor board ever receives is a firmware
+      // chunk during an OTA session (announced by ota_start); the camera
+      // board never receives binary at all, it only sends frames.
+#if defined(ESP32)
+      if (role == ROLE_ROV) handleOtaChunk(payload, length);
+#endif
+      break;
+
     default:
-      // Binary frames and fragments are not part of the protocol.
+      // Fragmented frames are not part of the protocol.
       break;
   }
 }
@@ -424,6 +605,10 @@ void RoboReachClass::handleMessage(uint8_t *payload) {
     sendJson(pong);
 
   } else if (msgType == "command") {
+    // Drive input is ignored while flashing: the pilot has already been told
+    // "busy" at ota_start time, and an in-flight command must not resurrect
+    // driving mid-write (see the ota_start busy check below).
+    if (otaState != OTA_IDLE) return;
     // Edge-triggered: one message on press, one "stop" on release. The
     // action string is open, the sketch owns its meaning.
     const char *action = doc["action"];
@@ -434,12 +619,38 @@ void RoboReachClass::handleMessage(uint8_t *payload) {
     }
 
   } else if (msgType == "axes") {
+    if (otaState != OTA_IDLE) return;
     // Missing axes mean 0 (neutral), which the | 0.0f default handles.
     axes[0] = doc["x"] | 0.0f;
     axes[1] = doc["y"] | 0.0f;
     axes[2] = doc["z"] | 0.0f;
     axes[3] = doc["yaw"] | 0.0f;
     driving = axes[0] != 0 || axes[1] != 0 || axes[2] != 0 || axes[3] != 0;
+
+  } else if (msgType == "ota_start") {
+#if defined(ESP32)
+    if (role == ROLE_ROV) {
+      handleOtaStart(doc);
+    } else {
+      // A stray ota_start reached a camera-board instance; the relay design
+      // never routes it there, but reply plainly if it somehow does.
+      JsonDocument ack;
+      ack["type"] = "ota_ack";
+      ack["ok"] = false;
+      ack["written"] = 0;
+      ack["reason"] = "unsupported";
+      sendJson(ack);
+    }
+#else
+    // OTA is ESP32-only (see ota_design.md); tell the uploader plainly
+    // instead of silently hanging it.
+    JsonDocument ack;
+    ack["type"] = "ota_ack";
+    ack["ok"] = false;
+    ack["written"] = 0;
+    ack["reason"] = "unsupported";
+    sendJson(ack);
+#endif
 
   } else if (msgType == "motor_limit") {
     // One motor per message: {"motor": "A", "limit": 0.8}

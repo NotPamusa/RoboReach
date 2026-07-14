@@ -1,6 +1,6 @@
 # RoboReach
 
-Arduino library that connects an ESP32-controlled ROV to the RoboReach platform, so you can pilot it live from the web app.
+Arduino library that connects an ESP32 or ESP8266 controlled ROV to the RoboReach platform, so you can pilot it live from the web app.
 
 The library handles everything that is not pure motor control and logic: WiFi, HTTPS, upgrading protocol to Websockets, maintaining connection to the RoboReach relay (pinging), telemetry, parsing messages, safety systems (stop if connection to the relay is lost). 
 It abstracts all of it into a collection of Serial-like functions (.begin(), .read(), etc), to help students and users learn the basics of coding in Arduino, while making it more accessible and easy to pilot their creation through the web.
@@ -24,11 +24,18 @@ void loop() {
 }
 ```
 
+## Supported boards
+
+- **Motor board**: any ESP32 or ESP8266 board (NodeMCU, Wemos D1 Mini, DevKit, ...).
+- **Camera board**: the AI-Thinker ESP32-CAM only. The camera needs the ESP32 camera driver and PSRAM, which the ESP8266 does not have, so `beginCamera()` on any other board prints an error instead of streaming.
+
+Both chips only support 2.4 GHz WiFi networks.
+
 ## Installation
 
 1. In the Arduino IDE, open **Tools > Manage Libraries**.
 2. Search for **RoboReach** and click Install. Accept when asked to also install its dependencies (**WebSockets** by Markus Sattler and **ArduinoJson** by Benoit Blanchon).
-3. Select your ESP32 board under **Tools > Board** (install the "esp32" boards package by Espressif if you have not already).
+3. Select your board under **Tools > Board** (install the "esp32" boards package by Espressif, or the "esp8266" package by ESP8266 Community, if you have not already).
 
 If the RoboReach library does not appear in the Library Manager, you can install it manually from GitHub:
 1. Go to the [RoboReach GitHub repository](https://github.com/NotPamusa/RoboReach).
@@ -40,7 +47,7 @@ If the RoboReach library does not appear in the Library Manager, you can install
 1. Create your ROV on the RoboReach website and open its **settings page**. Copy the ROV token shown there.
 2. In the Arduino IDE open **File > Examples > RoboReach > BasicControl**.
 3. Fill in your WiFi name, WiFi password, and the token.
-4. Upload to your ESP32 and open the Serial Monitor at 115200 baud.
+4. Upload to your ESP32 or ESP8266 and open the Serial Monitor at 115200 baud.
 5. Open your ROV's pilot page on the website. The sub indicator turns green, and every button you press prints on the Serial Monitor. Now replace those comments with your motor code.
 
 ## Connecting to a relay
@@ -105,7 +112,7 @@ Video is sent as MJPEG (a stream of JPEG frames) at VGA (640x480), which is the 
 ## Troubleshooting
 
 - **`RELAY ERROR [invalid_token]` on the Serial Monitor.** The token in your sketch does not match any ROV. Copy it again from the ROV settings page on the website. Tokens change when someone presses the rotate button there.
-- **Stuck on `connecting to WiFi.....`** Wrong WiFi name or password, or the network is 5 GHz only (the ESP32 needs a 2.4 GHz network. If using your phone hotspot, enable "Maximize Compatibility").
+- **Stuck on `connecting to WiFi.....`** Wrong WiFi name or password, or the network is 5 GHz only (both the ESP32 and the ESP8266 need a 2.4 GHz network. If using your phone hotspot, enable "Maximize Compatibility").
 - **Connected but the pilot page shows the sub offline.** Make sure `RoboReach.update()` is called in every pass of `loop()`, with no `delay()` calls long enough to starve it.
 - **Motors keep running when the browser closes.** Your `"stop"` handling must stop every motor. The library guarantees the `"stop"` is delivered; stopping the hardware is your sketch's job.
 

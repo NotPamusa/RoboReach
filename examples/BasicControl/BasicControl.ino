@@ -34,16 +34,18 @@ const char *ROV_TOKEN = "SecretTokenHere"; // from the RoboReach website.
 // "192.168.X.X", 3001);
 // ---------------------
 
-// --- MOTOR PINS (LEDC / PWM) ---
+// --- MOTOR PINS (PWM) ---
 // Replace these with the GPIO numbers connected to your ESC or motor driver.
+// ESP8266 note: pins 17 and 18 do not exist there and GPIO16 has no PWM, so
+// use pins like 14, 12 and 13 (D5, D6 and D7 on a NodeMCU) instead.
 const int PIN_MOTOR_A = 16; // left horizontal
 const int PIN_MOTOR_B = 17; // right horizontal
 const int PIN_MOTOR_C = 18; // vertical
 // ---------------------------------
 
 // Write a motor output in the range -1.0 (full reverse) to +1.0 (full ahead).
-// This maps the value to a 16-bit LEDC duty cycle and writes it to the given
-// pin. Replace this function body with the calls your ESC library expects.
+// This maps the value to a 16-bit duty cycle and writes it to the given pin.
+// Replace this function body with the calls your ESC library expects.
 void writePWM(int pin, float power) {
   // Clamp to the valid range so a stray value never over-drives an ESC.
   power = constrain(power, -1.0f, 1.0f);
@@ -51,18 +53,32 @@ void writePWM(int pin, float power) {
   // Simple linear mapping: -1.0 -> 0, 0.0 -> 32768, +1.0 -> 65535.
   // Many ESCs expect a 1000-2000 us pulse instead -- adapt as needed.
   int duty = (int)((power + 1.0f) * 0.5f * 65535.0f);
+
+  // The two chips write PWM differently: the ESP32 goes through its LEDC
+  // peripheral, the ESP8266 uses the classic analogWrite call.
+#if defined(ESP32)
   ledcWrite(pin, duty);
+#else
+  analogWrite(pin, duty);
+#endif
 }
 
 void setup() {
   Serial.begin(115200);
 
-  // Configure LEDC PWM channels for each motor pin.
-  // Adjust frequency (50 Hz suits most hobby ESCs) and resolution to match
-  // your hardware. Call ledcAttach before writing any duty cycle.
+  // Configure PWM for each motor pin. Adjust frequency and resolution to
+  // match your hardware: 50 Hz suits most hobby ESCs, but the ESP8266 cannot
+  // go below 100 Hz with analogWrite, so ESCs that strictly need 50 Hz
+  // pulses are better driven with the Servo library on that chip.
+#if defined(ESP32)
+  // Call ledcAttach before writing any duty cycle.
   ledcAttach(PIN_MOTOR_A, 50, 16);
   ledcAttach(PIN_MOTOR_B, 50, 16);
   ledcAttach(PIN_MOTOR_C, 50, 16);
+#else
+  analogWriteFreq(100);    // ESP8266 PWM frequency, 100 Hz is its minimum
+  analogWriteRange(65535); // same 16-bit duty range as the ESP32 branch
+#endif
 
   RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN);
 }

@@ -4,6 +4,9 @@
  * The classic 2048 game played entirely in the Serial Monitor, controlled
  * through RoboReach pilot buttons.
  *
+ * This allows you to test the latency of Browser -> Relay -> ROV (no round-trip)
+ * Round-trip ping shown in the pilot HUD itself
+ *
  * Controls (message received from the pilot):
  *   w / forward    slide tiles up
  *   s / backward   slide tiles down
@@ -11,24 +14,8 @@
  *   d / right      slide tiles right
  *   shift ("down") cycle the render style
  *   space ("up")   restart the game
- *   stop           ignored (sent on button release)
+ *   stop           ignored
  *
- * Render styles (cycled with the shift button):
- *   0  Unicode box-drawing grid, printed line by line
- *   1  double-ruled border
- *   2  big roomy cells
- *   3  minimalist, no borders
- *   4  over-engineered (ornate banner, bevel cells, column peak gauge, control panel)
- * The ANSI escape code version was dropped because the Arduino IDE
- * Serial Monitor does not support escape codes.
- *
- * The Serial Monitor cannot be cleared, so before every frame we print a
- * burst of blank lines to push the old board out of view. Repeated moves
- * then feel like a screen refresh.
- *
- * Rules recap: after every successful move a new tile (2 or, rarely, 4)
- * appears in a random empty cell. Merging two equal tiles adds their sum
- * to the score. The game is over when no move can change the board.
  */
 
 #include <RoboReach.h>
@@ -122,7 +109,7 @@ const char *cellExp(int value, char *buf) {
   return buf;
 }
 
-// Style 0: compact ASCII grid, one line per row.
+// Style 0: compact ASCII grid.
 void renderAscii() {
   char b0[8], b1[8], b2[8], b3[8];
   Serial.printf(" 2048          SCORE %ld\n", score);
@@ -458,7 +445,7 @@ void restartGame() {
 void setup() {
   Serial.begin(115200);
 
-  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN, "t-shirt-setback-scuba.ngrok-free.dev", 443);
+  RoboReach.begin(WIFI_SSID, WIFI_PASSWORD, ROV_TOKEN);
 
   restartGame();
   pushOldFrameAway();
